@@ -104,6 +104,25 @@ public class CatalogService {
     private final ConcurrentHashMap<String, CachedGoogle> googleCache = new ConcurrentHashMap<>();
     private volatile Instant googleUnavailableUntil = Instant.MIN;
 
+    // Top authors: Open Library weekly trending, enriched with author photos.
+    private static final Duration AUTHORS_TTL = Duration.ofHours(6);
+    private static final Duration OPEN_LIBRARY_TIMEOUT = Duration.ofSeconds(5);
+    private static final int AUTHORS_MAX = 24;
+    private static final int AUTHOR_CANDIDATES = 40;
+    private static final String OPEN_LIBRARY_UA = "Readsake/1.0 (support@readsake.io)";
+
+    private record CachedAuthors(List<TopAuthorResponse> items, Instant fetchedAt) {
+        boolean fresh() { return fetchedAt.isAfter(Instant.now().minus(AUTHORS_TTL)); }
+    }
+
+    private volatile CachedAuthors topAuthorsCache;
+
+    // Open Library redirects merged author records to the surviving one.
+    private final HttpClient openLibraryHttp = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(3))
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
+
     public CatalogSearchResponse search(String q, int limit) {
         if (q == null || q.isBlank()) {
             return CatalogSearchResponse.of(q, false, List.of());
@@ -169,37 +188,145 @@ public class CatalogService {
         return googleFeed(List.of(subject), limit, limit, false);
     }
 
-    /** Authors in the current Google Books discovery feed, in feed order. */
+    /**
+     * Authors trending on Open Library this week, each with a portrait.
+     * Cached for {@link #AUTHORS_TTL}; when Open Library is unreachable the
+     * last good list is served, then the nightly Gutenberg snapshot.
+     */
     public List<TopAuthorResponse> topAuthors(int max) {
-        final int limit = Math.min(Math.max(max, 1), 24);
-        final List<CatalogVolumeResponse> books = trending(24);
-        final Map<String, Map<String, Object>> portraits = new HashMap<>();
-        if (!books.isEmpty()) {
-            for (final Map<String, Object> row : gutenbergDao.topAuthors(24)) {
-                final String name = (String) row.get("author_name");
-                portraits.putIfAbsent(TextNormalizer.normalize(name), row);
+        final int limit = Math.min(Math.max(max, 1), AUTHORS_MAX);
+        CachedAuthors cached = topAuthorsCache;
+        if (cached == null || !cached.fresh()) {
+            try {
+                final List<TopAuthorResponse> fetched = openLibraryTopAuthors();
+                if (!fetched.isEmpty()) {
+                    cached = new CachedAuthors(fetched, Instant.now());
+                    topAuthorsCache = cached;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                log.warn("Open Library top authors failed ({})", e.getClass().getSimpleName());
             }
         }
+        if (cached != null) {
+            return cached.items().subList(0, Math.min(limit, cached.items().size()));
+        }
+        return gutenbergTopAuthors(limit);
+    }
 
-        final Set<String> seen = new HashSet<>();
-        final List<TopAuthorResponse> out = new ArrayList<>();
-        for (final CatalogVolumeResponse book : books) {
-            if (book.getAuthor() == null) continue;
-            for (final String rawName : book.getAuthor().split(", ")) {
-                final String name = rawName.strip();
-                final String key = TextNormalizer.normalize(name);
-                if (key.isEmpty() || !seen.add(key)) continue;
-                final TopAuthorResponse author = new TopAuthorResponse();
-                author.setName(name);
-                author.setRank(out.size() + 1);
-                final Map<String, Object> portrait = portraits.get(key);
-                if (portrait != null) {
-                    author.setImageUrl((String) portrait.get("image_url"));
-                    author.setTagline((String) portrait.get("tagline"));
-                }
-                out.add(author);
-                if (out.size() == limit) return out;
+    private List<TopAuthorResponse> openLibraryTopAuthors() throws Exception {
+        final JsonNode works = openLibraryJson("https://openlibrary.org/trending/weekly.json?limit=100")
+                .path("works");
+
+        // Rank authors by how many trending works they have, then by first appearance.
+        final Map<String, String> names = new java.util.LinkedHashMap<>();
+        final Map<String, Integer> counts = new HashMap<>();
+        for (final JsonNode work : works) {
+            final JsonNode keys = work.path("author_key");
+            final JsonNode authorNames = work.path("author_name");
+            for (int i = 0; i < keys.size() && i < authorNames.size(); i++) {
+                final String key = keys.get(i).asText();
+                names.putIfAbsent(key, authorNames.get(i).asText());
+                counts.merge(key, 1, Integer::sum);
             }
+        }
+        final List<String> candidates = names.keySet().stream()
+                .sorted(Comparator.comparing((String k) -> -counts.get(k)))
+                .limit(AUTHOR_CANDIDATES)
+                .toList();
+
+        // Author records carry the photo id and bio; fetch them in parallel.
+        final Map<String, java.util.concurrent.CompletableFuture<JsonNode>> details = new HashMap<>();
+        for (final String key : candidates) {
+            details.put(key, openLibraryJsonAsync("https://openlibrary.org/authors/" + key + ".json"));
+        }
+
+        final List<TopAuthorResponse> out = new ArrayList<>();
+        for (final String key : candidates) {
+            final JsonNode author;
+            try {
+                author = details.get(key).get();
+            } catch (java.util.concurrent.ExecutionException e) {
+                continue;
+            }
+            final long photoId = firstPhotoId(author);
+            // No portrait = usually a magazine, publisher or placeholder record.
+            if (photoId <= 0) continue;
+
+            final TopAuthorResponse a = new TopAuthorResponse();
+            a.setName(names.get(key));
+            a.setRank(out.size() + 1);
+            a.setBookCount(counts.get(key));
+            a.setImageUrl("https://covers.openlibrary.org/a/id/" + photoId + "-M.jpg");
+            a.setTagline(tagline(author.path("bio")));
+            out.add(a);
+            if (out.size() == AUTHORS_MAX) break;
+        }
+        return out;
+    }
+
+    private JsonNode openLibraryJson(String url) throws Exception {
+        final HttpResponse<String> resp =
+                openLibraryHttp.send(openLibraryRequest(url), HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            throw new IllegalStateException("Open Library HTTP " + resp.statusCode());
+        }
+        return mapper.readTree(resp.body());
+    }
+
+    private java.util.concurrent.CompletableFuture<JsonNode> openLibraryJsonAsync(String url) {
+        return openLibraryHttp.sendAsync(openLibraryRequest(url), HttpResponse.BodyHandlers.ofString())
+                .thenApply(resp -> {
+                    if (resp.statusCode() != 200) {
+                        throw new IllegalStateException("Open Library HTTP " + resp.statusCode());
+                    }
+                    try {
+                        return mapper.readTree(resp.body());
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                });
+    }
+
+    private static HttpRequest openLibraryRequest(String url) {
+        return HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(OPEN_LIBRARY_TIMEOUT)
+                .header("User-Agent", OPEN_LIBRARY_UA)
+                .GET()
+                .build();
+    }
+
+    private static long firstPhotoId(JsonNode author) {
+        for (final JsonNode photo : author.path("photos")) {
+            if (photo.asLong() > 0) return photo.asLong();
+        }
+        return -1;
+    }
+
+    /** First sentence of the bio (plain string or {type, value}), capped for a card. */
+    private static String tagline(JsonNode bio) {
+        String text = bio.isObject() ? bio.path("value").asText("") : bio.asText("");
+        text = text.strip().replaceAll("\\s+", " ");
+        if (text.isEmpty()) return null;
+        final int dot = text.indexOf(". ");
+        if (dot > 0) text = text.substring(0, dot + 1);
+        return text.length() > 140 ? text.substring(0, 139).strip() + "…" : text;
+    }
+
+    /** Precomputed nightly Gutenberg author ranking; no external calls. */
+    private List<TopAuthorResponse> gutenbergTopAuthors(int limit) {
+        final List<TopAuthorResponse> out = new ArrayList<>();
+        for (final Map<String, Object> row : gutenbergDao.topAuthors(limit)) {
+            final TopAuthorResponse author = new TopAuthorResponse();
+            author.setName((String) row.get("author_name"));
+            author.setRank(((Number) row.get("rank")).intValue());
+            author.setDownloadCount(((Number) row.get("download_count")).longValue());
+            author.setBookCount(((Number) row.get("book_count")).intValue());
+            author.setImageUrl((String) row.get("image_url"));
+            author.setTagline((String) row.get("tagline"));
+            out.add(author);
         }
         return out;
     }
