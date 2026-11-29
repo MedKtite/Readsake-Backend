@@ -9,6 +9,7 @@ import com.readsake.dev.repo.dao.BookRequestDao;
 import com.readsake.dev.repo.dao.SearchQueryDao;
 import com.readsake.dev.security.CustomUserDetails;
 import com.readsake.dev.services.CatalogService;
+import com.readsake.dev.services.HomeCatalogService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +35,9 @@ public class CatalogController {
 
     @Autowired
     private CatalogService catalogService;
+
+    @Autowired
+    private HomeCatalogService homeCatalogService;
 
     @Autowired
     private BookRequestDao bookRequestDao;
@@ -104,6 +108,24 @@ public class CatalogController {
         return catalogService.recommendations(me.getUserId(),
                 Math.min(Math.max(limit, 1), 24),
                 acceptLanguage);
+    }
+
+    @GetMapping("/home/trending")
+    public List<CatalogVolumeResponse> homeTrending(@RequestParam(defaultValue = "24") int limit) {
+        return homeCatalogService.trending(limit);
+    }
+
+    @GetMapping("/home/top-authors")
+    public List<TopAuthorResponse> homeTopAuthors(@RequestParam(defaultValue = "8") int limit) {
+        return homeCatalogService.topAuthors(limit);
+    }
+
+    @GetMapping("/home/recommendations")
+    public List<CatalogVolumeResponse> homeRecommendations(
+            @AuthenticationPrincipal CustomUserDetails me,
+            @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage,
+            @RequestParam(defaultValue = "24") int limit) {
+        return homeCatalogService.recommendations(me.getUserId(), acceptLanguage, limit);
     }
 
     @PostMapping("/requests")

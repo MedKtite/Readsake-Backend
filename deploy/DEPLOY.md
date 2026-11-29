@@ -60,10 +60,13 @@ copy. The VPS only holds the database.
      readsake-db/migrations/004_user_notifications_inbox.sql \
      readsake-db/migrations/005_user_avatar.sql \
      readsake-db/migrations/006_email_verification_tokens.sql \
-     readsake-db/migrations/007_catalog_lookup_cache.sql
+     readsake-db/migrations/007_catalog_lookup_cache.sql \
+     readsake-db/migrations/008_home_catalog_feeds.sql
    do run "$f" || break; done
    ```
    New migrations later: run only the new file the same way.
+   Apply `008_home_catalog_feeds.sql` before rolling out the Home catalog API or
+   the Flutter build that reads it. The backend queues the initial feeds when it starts.
 
 ## Day to day
 

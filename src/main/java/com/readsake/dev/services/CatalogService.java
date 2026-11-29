@@ -174,10 +174,13 @@ public class CatalogService {
 
     /** Recent releases, with a different subject featured each UTC day. */
     public List<CatalogVolumeResponse> trending(int max) {
+        return trendingCandidates(Math.min(Math.max(max, 1), 24));
+    }
+
+    List<CatalogVolumeResponse> trendingCandidates(int limit) {
         final List<String> subjects = List.of("fiction", "mystery", "history",
                 "biography", "fantasy", "science", "poetry");
         final int index = Math.floorMod(LocalDate.now(ZoneOffset.UTC).toEpochDay(), subjects.size());
-        final int limit = Math.min(Math.max(max, 1), 24);
         final String subject = subjects.get(index);
         final List<CatalogVolumeResponse> newest =
                 googleFeed(List.of("subject:" + subject), limit, limit, true);
@@ -215,7 +218,7 @@ public class CatalogService {
         return gutenbergTopAuthors(limit);
     }
 
-    private List<TopAuthorResponse> openLibraryTopAuthors() throws Exception {
+    List<TopAuthorResponse> openLibraryTopAuthors() throws Exception {
         final JsonNode works = openLibraryJson("https://openlibrary.org/trending/weekly.json?limit=100")
                 .path("works");
 
@@ -316,7 +319,7 @@ public class CatalogService {
     }
 
     /** Precomputed nightly Gutenberg author ranking; no external calls. */
-    private List<TopAuthorResponse> gutenbergTopAuthors(int limit) {
+    List<TopAuthorResponse> gutenbergTopAuthors(int limit) {
         final List<TopAuthorResponse> out = new ArrayList<>();
         for (final Map<String, Object> row : gutenbergDao.topAuthors(limit)) {
             final TopAuthorResponse author = new TopAuthorResponse();
@@ -338,6 +341,10 @@ public class CatalogService {
                 : recent;
 
         return googleFeed(seeds, max, 8, false);
+    }
+
+    List<CatalogVolumeResponse> starterRecommendations(String language, int limit) {
+        return googleFeed(starterQueries(new UUID(0, 0), language), limit, 8, false);
     }
 
     private List<CatalogVolumeResponse> googleFeed(
