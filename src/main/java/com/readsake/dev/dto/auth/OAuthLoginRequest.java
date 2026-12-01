@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 /**
  * The mobile client obtains a token from the OAuth provider's SDK and POSTs it here.
  * For Google: this is the Google ID token (JWT).
+ * For Apple: this is the one-time authorization code.
  * For X: this is the OAuth 2.0 access token.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)

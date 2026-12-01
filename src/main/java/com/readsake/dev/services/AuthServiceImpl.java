@@ -61,6 +61,9 @@ public class AuthServiceImpl implements AuthService {
     @Autowired
     private XTokenVerifier xVerifier;
 
+    @Autowired
+    private AppleOAuthService appleOAuth;
+
     // ─────────────────────────────────────────────────────────────────────
     // Password
     // ─────────────────────────────────────────────────────────────────────
@@ -126,6 +129,14 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
+    public User loginWithApple(OAuthLoginRequest req, HttpServletResponse response) {
+        AppleOAuthService.Identity identity = appleOAuth.exchange(req.getToken());
+        return upsertOAuthUser("apple", identity.subject(), identity.email(), null,
+                req.getTimezone(), response, user -> appleOAuth.storeRefreshToken(user.getId(), identity.refreshToken()));
+    }
+
+    @Override
     public User loginWithX(OAuthLoginRequest req, HttpServletResponse response) {
         XTokenVerifier.Result r = xVerifier.verify(req.getToken());
         return upsertOAuthUser("x", r.subject(), r.email(), r.name(),
@@ -134,9 +145,16 @@ public class AuthServiceImpl implements AuthService {
 
     private User upsertOAuthUser(String provider, String subject, String email, String name,
                                  String timezone, HttpServletResponse response) {
+        return upsertOAuthUser(provider, subject, email, name, timezone, response, user -> {});
+    }
+
+    private User upsertOAuthUser(String provider, String subject, String email, String name,
+                                 String timezone, HttpServletResponse response,
+                                 java.util.function.Consumer<User> beforeSession) {
         Optional<User> existing = userDao.findByOauth(provider, subject);
         if (existing.isPresent()) {
             User u = existing.get();
+            beforeSession.accept(u);
             userDao.updateLastSeen(u.getId());
             issueTokens(u, response);
             response.setHeader("X-Readsake-Account", "existing");
@@ -161,6 +179,7 @@ public class AuthServiceImpl implements AuthService {
 
         try {
             User saved = userDao.insert(u);
+            beforeSession.accept(saved);
             issueTokens(saved, response);
             response.setHeader("X-Readsake-Account", "created");
             if (email != null) {

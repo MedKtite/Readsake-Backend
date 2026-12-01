@@ -52,6 +52,13 @@ public class AuthController {
         return ResponseEntity.ok(UserResponse.from(u));
     }
 
+    @PostMapping("/oauth/apple")
+    public ResponseEntity<UserResponse> loginApple(@Valid @RequestBody OAuthLoginRequest req,
+                                                   HttpServletResponse response) {
+        User u = authService.loginWithApple(req, response);
+        return ResponseEntity.ok(UserResponse.from(u));
+    }
+
     @PostMapping("/oauth/x")
     public ResponseEntity<UserResponse> loginX(@Valid @RequestBody OAuthLoginRequest req,
                                                HttpServletResponse response) {

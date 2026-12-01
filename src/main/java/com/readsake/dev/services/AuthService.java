@@ -19,6 +19,8 @@ public interface AuthService {
 
     User loginWithGoogle(OAuthLoginRequest req, HttpServletResponse response);
 
+    User loginWithApple(OAuthLoginRequest req, HttpServletResponse response);
+
     User loginWithX(OAuthLoginRequest req, HttpServletResponse response);
 
     /**

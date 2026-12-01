@@ -7,6 +7,7 @@ import com.readsake.dev.entities.User;
 import com.readsake.dev.repo.dao.UserDao;
 import com.readsake.dev.security.CustomUserDetails;
 import com.readsake.dev.services.AccountEmailService;
+import com.readsake.dev.services.AppleOAuthService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -30,6 +31,9 @@ public class ProfileController {
 
     @Autowired
     private AccountEmailService accountEmailService;
+
+    @Autowired
+    private AppleOAuthService appleOAuth;
 
     @GetMapping("/profile")
     public ResponseEntity<UserResponse> getProfile(@AuthenticationPrincipal CustomUserDetails me) {
@@ -107,6 +111,9 @@ public class ProfileController {
     public ResponseEntity<Void> deleteAccount(@AuthenticationPrincipal CustomUserDetails me) {
         User u = userDao.findById(me.getUserId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        if ("apple".equals(u.getOauthProvider())) {
+            appleOAuth.revokeForAccountDeletion(u.getId());
+        }
         boolean deleted = userDao.delete(me.getUserId());
         if (!deleted) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found");

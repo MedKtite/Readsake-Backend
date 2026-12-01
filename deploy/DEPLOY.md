@@ -61,10 +61,17 @@ copy. The VPS only holds the database.
      readsake-db/migrations/005_user_avatar.sql \
      readsake-db/migrations/006_email_verification_tokens.sql \
      readsake-db/migrations/007_catalog_lookup_cache.sql \
-     readsake-db/migrations/008_home_catalog_feeds.sql
+     readsake-db/migrations/008_home_catalog_feeds.sql \
+     readsake-db/migrations/009_apple_oauth_tokens.sql
    do run "$f" || break; done
    ```
    New migrations later: run only the new file the same way.
+   Apply `009_apple_oauth_tokens.sql` before enabling Apple sign-in. Set
+   `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_PATH`, and
+   `APPLE_REFRESH_TOKEN_ENCRYPTION_KEY` in the backend's production `.env`.
+   Mount the Sign in with Apple key under `./secrets` and use its
+   `/app/secrets/...` path. Keep the encryption key stable across deployments.
+   `APPLE_CLIENT_ID` defaults to `io.readsake.app`.
    Apply `008_home_catalog_feeds.sql` before rolling out the Home catalog API or
    the Flutter build that reads it. The backend queues the initial feeds when it starts.
 
