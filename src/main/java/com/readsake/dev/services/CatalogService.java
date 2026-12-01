@@ -39,8 +39,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Two-layer catalog search behind GET /me/catalog/search.
@@ -174,21 +176,24 @@ public class CatalogService {
 
     /** Recent releases, with a different subject featured each UTC day. */
     public List<CatalogVolumeResponse> trending(int max) {
-        return trendingCandidates(Math.min(Math.max(max, 1), 24));
+        return trendingCandidates(Math.min(Math.max(max, 1), 24), 1, book -> true);
     }
 
-    List<CatalogVolumeResponse> trendingCandidates(int limit) {
+    List<CatalogVolumeResponse> trendingCandidates(
+            int limit, int minimum, Predicate<CatalogVolumeResponse> eligible) {
         final List<String> subjects = List.of("fiction", "mystery", "history",
                 "biography", "fantasy", "science", "poetry");
         final int index = Math.floorMod(LocalDate.now(ZoneOffset.UTC).toEpochDay(), subjects.size());
         final String subject = subjects.get(index);
         final List<CatalogVolumeResponse> newest =
                 googleFeed(List.of("subject:" + subject), limit, limit, true);
-        if (!newest.isEmpty()) return newest;
+        if (newest.stream().filter(eligible).limit(minimum).count() >= minimum) {
+            return newest;
+        }
 
-        // Google Books can return no items for a subject-restricted search.
-        // Reuse the broad relevance search that powers recommendations.
-        return googleFeed(List.of(subject), limit, limit, false);
+        // Top up sparse results with a broader search for the same subject.
+        final List<CatalogVolumeResponse> broader = googleFeed(List.of(subject), limit, limit, false);
+        return Stream.concat(newest.stream(), broader.stream()).toList();
     }
 
     /**
@@ -335,12 +340,21 @@ public class CatalogService {
     }
 
     public List<CatalogVolumeResponse> recommendations(UUID userId, int max, String acceptLanguage) {
+        return recommendationCandidates(userId, max, acceptLanguage, 8);
+    }
+
+    List<CatalogVolumeResponse> homeRecommendationCandidates(UUID userId, int max) {
+        return recommendationCandidates(userId, max, null, 24);
+    }
+
+    private List<CatalogVolumeResponse> recommendationCandidates(
+            UUID userId, int max, String acceptLanguage, int perQueryLimit) {
         final List<String> recent = searchQueryDao.recentDistinct(userId, 5);
         final List<String> seeds = recent.isEmpty()
                 ? starterQueries(userId, acceptLanguage)
                 : recent;
 
-        return googleFeed(seeds, max, 8, false);
+        return googleFeed(seeds, max, perQueryLimit, false);
     }
 
     List<CatalogVolumeResponse> starterRecommendations(String language, int limit) {
@@ -714,6 +728,15 @@ public class CatalogService {
         }
     }
 
+    List<CatalogVolumeResponse> rankedGutenbergBooks() {
+        return gutenbergDao.trending(100).stream().map(this::fromGutenberg).toList();
+    }
+
+    void loadTrendingDescription(CatalogVolumeResponse book) {
+        gutenbergRdfClient.findById(book.getGutenbergId())
+                .map(MetadataResult::description).ifPresent(book::setDescription);
+    }
+
     private CatalogVolumeResponse fromGutenberg(Map<String, Object> row) {
         final int id = ((Number) row.get("gutenberg_id")).intValue();
         final CatalogVolumeResponse r = new CatalogVolumeResponse();
@@ -723,8 +746,10 @@ public class CatalogService {
         r.setTitle((String) row.get("title"));
         r.setAuthor(TextNormalizer.displayAuthor((String) row.get("authors")));
         r.setLanguage((String) row.get("language"));
-        r.setThumbnailUrl(gutenbergDao.findReaderCoverKey(id).isPresent()
-                ? "/covers/gutenberg/" + id : coverUrlFor(id));
+        r.setDescription((String) row.get("description"));
+        final boolean storedCover = row.containsKey("reader_cover_key")
+                ? row.get("reader_cover_key") != null : gutenbergDao.findReaderCoverKey(id).isPresent();
+        r.setThumbnailUrl(storedCover ? "/covers/gutenberg/" + id : coverUrlFor(id));
         final Object downloadCount = row.get("download_count");
         if (downloadCount instanceof Number number) {
             r.setDownloadCount(number.intValue());

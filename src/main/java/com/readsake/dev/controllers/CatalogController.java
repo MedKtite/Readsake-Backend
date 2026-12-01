@@ -116,7 +116,7 @@ public class CatalogController {
     }
 
     @GetMapping("/home/top-authors")
-    public List<TopAuthorResponse> homeTopAuthors(@RequestParam(defaultValue = "8") int limit) {
+    public List<TopAuthorResponse> homeTopAuthors(@RequestParam(defaultValue = "10") int limit) {
         return homeCatalogService.topAuthors(limit);
     }
 

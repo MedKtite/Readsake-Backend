@@ -41,13 +41,15 @@ public class HomeCatalogFeedDao {
     }
 
     /** Claims a due feed for 15 minutes without keeping a transaction open during HTTP calls. */
-    public Optional<RefreshJob> claimDue() {
+    public Optional<RefreshJob> claimDue(int minimumBooks, int minimumAuthors) {
         final UUID token = UUID.randomUUID();
         final String sql = """
                 WITH due AS (
                     SELECT feed_key
                     FROM home_catalog_feeds
                     WHERE next_attempt_at <= NOW()
+                       OR (claim_token IS NULL AND jsonb_array_length(response) <
+                           CASE WHEN feed_key = 'top-authors' THEN :minimumAuthors ELSE :minimumBooks END)
                     ORDER BY (user_id IS NOT NULL), next_attempt_at, feed_key
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED
@@ -59,14 +61,17 @@ public class HomeCatalogFeedDao {
                 WHERE feed.feed_key = due.feed_key
                 RETURNING feed.feed_key, feed.user_id, feed.language
                 """;
-        return jdbc.query(sql, new MapSqlParameterSource("token", token),
+        final var params = new MapSqlParameterSource("token", token)
+                .addValue("minimumBooks", minimumBooks)
+                .addValue("minimumAuthors", minimumAuthors);
+        return jdbc.query(sql, params,
                 (row, i) -> new RefreshJob(row.getString("feed_key"),
                         row.getObject("user_id", UUID.class), row.getString("language"), token))
                 .stream().findFirst();
     }
 
-    /** Keep a good row intact when its replacement would leave fewer displayable entries. */
-    public boolean publish(RefreshJob job, String json, int visibleLimit) {
+    /** Keep the previous snapshot when a candidate list falls below the Home minimum. */
+    public boolean publish(RefreshJob job, String json, int minimumSize) {
         final String sql = """
                 UPDATE home_catalog_feeds
                 SET response = CAST(:json AS jsonb),
@@ -75,12 +80,11 @@ public class HomeCatalogFeedDao {
                     claim_token = NULL
                 WHERE feed_key = :key
                   AND claim_token = :token
-                  AND (response IS NULL OR jsonb_array_length(CAST(:json AS jsonb)) >=
-                       LEAST(jsonb_array_length(response), :visibleLimit))
+                  AND jsonb_array_length(CAST(:json AS jsonb)) >= :minimumSize
                 """;
         return jdbc.update(sql, new MapSqlParameterSource("key", job.key())
                 .addValue("token", job.claimToken())
                 .addValue("json", json)
-                .addValue("visibleLimit", visibleLimit)) == 1;
+                .addValue("minimumSize", minimumSize)) == 1;
     }
 }

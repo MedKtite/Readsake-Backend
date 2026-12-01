@@ -105,9 +105,12 @@ public class GutenbergCatalogDaoImpl implements GutenbergCatalogDao {
     public List<Map<String, Object>> trending(int limit) {
         final String sql = """
                 SELECT g.gutenberg_id, g.title, g.authors, g.language,
-                       t.download_count
+                       t.download_count, g.reader_cover_key,
+                       COALESCE(NULLIF(trim(g.reader_metadata->>'description'), ''),
+                                c.response->>'description') AS description
                 FROM gutenberg_trending_books t
                 JOIN gutenberg_catalog g ON g.gutenberg_id = t.gutenberg_id
+                LEFT JOIN catalog_lookup_cache c ON c.lookup_key = 'gutenberg:' || g.gutenberg_id
                 ORDER BY t.rank
                 LIMIT :limit
                 """;

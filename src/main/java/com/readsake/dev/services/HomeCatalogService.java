@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.readsake.dev.dto.catalog.CatalogVolumeResponse;
 import com.readsake.dev.dto.catalog.TopAuthorResponse;
+import com.readsake.dev.exceptions.ServiceUnavailableException;
 import com.readsake.dev.repo.dao.HomeCatalogFeedDao;
 import com.readsake.dev.repo.dao.HomeCatalogFeedDao.RefreshJob;
 import jakarta.annotation.PreDestroy;
@@ -13,6 +14,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -31,8 +33,8 @@ public class HomeCatalogService {
     private static final String TOP_AUTHORS = "top-authors";
     private static final int MAX_FEED_SIZE = 24;
     private static final int CANDIDATE_LIMIT = 40;
-    private static final int BOOKS_ON_HOME = 12;
-    private static final int AUTHORS_ON_HOME = 8;
+    private static final int BOOKS_ON_HOME = 15;
+    private static final int AUTHORS_ON_HOME = 10;
     private static final int JOBS_PER_RUN = 8;
 
     private final HomeCatalogFeedDao feeds;
@@ -47,15 +49,21 @@ public class HomeCatalogService {
     }
 
     public List<CatalogVolumeResponse> trending(int limit) {
-        return published(TRENDING, CatalogVolumeResponse.class).stream()
-                .limit(feedLimit(limit)).toList();
+        final List<CatalogVolumeResponse> saved = published(TRENDING, CatalogVolumeResponse.class);
+        if (saved.size() >= BOOKS_ON_HOME) return available(saved, limit, BOOKS_ON_HOME);
+        final List<CatalogVolumeResponse> books = completeBooks(
+                Stream.concat(saved.stream(), catalog.rankedGutenbergBooks().stream()), MAX_FEED_SIZE);
+        return available(books, limit, BOOKS_ON_HOME);
     }
 
     public List<TopAuthorResponse> topAuthors(int limit) {
         final List<TopAuthorResponse> saved = published(TOP_AUTHORS, TopAuthorResponse.class);
-        final List<TopAuthorResponse> authors = saved.isEmpty()
-                ? withPortraits(catalog.gutenbergTopAuthors(CANDIDATE_LIMIT)) : saved;
-        return authors.stream().limit(feedLimit(limit)).toList();
+        if (saved.size() >= AUTHORS_ON_HOME) {
+            return available(saved, limit, AUTHORS_ON_HOME);
+        }
+        final List<TopAuthorResponse> fallback = catalog.gutenbergTopAuthors(CANDIDATE_LIMIT);
+        final List<TopAuthorResponse> authors = withPortraits(Stream.concat(saved.stream(), fallback.stream()));
+        return available(authors, limit, AUTHORS_ON_HOME);
     }
 
     public List<CatalogVolumeResponse> recommendations(UUID userId, String acceptLanguage, int limit) {
@@ -64,25 +72,25 @@ public class HomeCatalogService {
         if (personalized.isEmpty()) {
             feeds.enqueueRecommendations(key, userId);
         }
-        final int max = feedLimit(limit);
+        final int max = feedLimit(limit, BOOKS_ON_HOME);
         if (personalized.size() >= max) {
             return personalized.subList(0, max);
         }
 
         final String requestedLanguage = starterLanguage(acceptLanguage);
-        List<CatalogVolumeResponse> starter = published("starter:" + requestedLanguage, CatalogVolumeResponse.class);
-        if (starter.isEmpty() && !"en".equals(requestedLanguage)) {
-            starter = published("starter:en", CatalogVolumeResponse.class);
+        List<CatalogVolumeResponse> books = fillRecommendations(personalized, "starter:" + requestedLanguage, max);
+        if (books.size() < BOOKS_ON_HOME && !"en".equals(requestedLanguage)) {
+            books = fillRecommendations(books, "starter:en", max);
         }
-        if (starter.isEmpty()) {
-            starter = published(TRENDING, CatalogVolumeResponse.class);
+        if (books.size() < BOOKS_ON_HOME) {
+            books = fillRecommendations(books, TRENDING, max);
         }
-        final Set<String> seen = new HashSet<>();
-        return Stream.concat(personalized.stream(), starter.stream())
-                .filter(book -> seen.add(book.getTitle().strip().toLowerCase(Locale.ROOT)
-                        + "|" + book.getAuthor().strip().toLowerCase(Locale.ROOT)))
-                .limit(max)
-                .toList();
+        return available(books, limit, BOOKS_ON_HOME);
+    }
+
+    private List<CatalogVolumeResponse> fillRecommendations(List<CatalogVolumeResponse> books, String fallback, int max) {
+        final List<CatalogVolumeResponse> saved = published(fallback, CatalogVolumeResponse.class);
+        return completeBooks(Stream.concat(books.stream(), saved.stream()), max);
     }
 
     /** Check persisted deadlines on startup and each minute. Provider I/O runs off the scheduler. */
@@ -109,7 +117,7 @@ public class HomeCatalogService {
 
     private void refreshDueFeeds() {
         for (int i = 0; i < JOBS_PER_RUN && !Thread.currentThread().isInterrupted(); i++) {
-            final var job = feeds.claimDue();
+            final var job = feeds.claimDue(BOOKS_ON_HOME, AUTHORS_ON_HOME);
             if (job.isEmpty()) {
                 return;
             }
@@ -120,22 +128,18 @@ public class HomeCatalogService {
     private void refresh(RefreshJob job) {
         try {
             if (TOP_AUTHORS.equals(job.key())) {
-                publish(job, withPortraits(catalog.openLibraryTopAuthors()), AUTHORS_ON_HOME);
+                publish(job, withPortraits(catalog.openLibraryTopAuthors().stream()), AUTHORS_ON_HOME);
                 return;
             }
             final List<CatalogVolumeResponse> candidates;
             if (TRENDING.equals(job.key())) {
-                candidates = catalog.trendingCandidates(CANDIDATE_LIMIT);
+                candidates = trendingBatch();
             } else if (job.userId() != null) {
-                candidates = catalog.recommendations(job.userId(), CANDIDATE_LIMIT, null);
+                candidates = catalog.homeRecommendationCandidates(job.userId(), CANDIDATE_LIMIT);
             } else {
                 candidates = catalog.starterRecommendations(job.language(), CANDIDATE_LIMIT);
             }
-            final List<CatalogVolumeResponse> complete = candidates.stream()
-                    .filter(HomeCatalogService::hasBookMetadata)
-                    .limit(MAX_FEED_SIZE)
-                    .toList();
-            publish(job, complete, BOOKS_ON_HOME);
+            publish(job, completeBooks(candidates.stream(), MAX_FEED_SIZE), BOOKS_ON_HOME);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
@@ -143,8 +147,36 @@ public class HomeCatalogService {
         }
     }
 
-    private void publish(RefreshJob job, List<?> results, int visibleLimit) throws JsonProcessingException {
-        if (results.isEmpty() || !feeds.publish(job, mapper.writeValueAsString(results), visibleLimit)) {
+    private List<CatalogVolumeResponse> trendingBatch() {
+        List<CatalogVolumeResponse> newest;
+        try {
+            newest = completeBooks(catalog.trendingCandidates(CANDIDATE_LIMIT, BOOKS_ON_HOME,
+                    HomeCatalogService::hasBookMetadata).stream(), MAX_FEED_SIZE);
+        } catch (ServiceUnavailableException e) {
+            if (Thread.currentThread().isInterrupted()) throw e;
+            newest = List.of();
+        }
+        if (newest.size() >= BOOKS_ON_HOME) return newest;
+
+        final List<CatalogVolumeResponse> ranked = catalog.rankedGutenbergBooks();
+        final List<CatalogVolumeResponse> candidates = new ArrayList<>(newest);
+        candidates.addAll(ranked);
+        // External summary lookups belong in the worker, never in a Home request.
+        if (completeBooks(candidates.stream(), MAX_FEED_SIZE).size() < BOOKS_ON_HOME) {
+            for (final CatalogVolumeResponse book : ranked.stream()
+                    .filter(b -> !hasText(b.getDescription()) && hasText(b.getAuthor()))
+                    .limit(CANDIDATE_LIMIT).toList()) {
+                if (Thread.currentThread().isInterrupted()) break;
+                catalog.loadTrendingDescription(book);
+                if (hasText(book.getDescription())
+                        && completeBooks(candidates.stream(), MAX_FEED_SIZE).size() >= BOOKS_ON_HOME) break;
+            }
+        }
+        return candidates;
+    }
+
+    private void publish(RefreshJob job, List<?> results, int minimumSize) throws JsonProcessingException {
+        if (results.size() < minimumSize || !feeds.publish(job, mapper.writeValueAsString(results), minimumSize)) {
             log.debug("Kept previous Home catalog {} feed", feedName(job));
         }
     }
@@ -162,12 +194,21 @@ public class HomeCatalogService {
         }
     }
 
-    private static List<TopAuthorResponse> withPortraits(List<TopAuthorResponse> authors) {
+    private static List<TopAuthorResponse> withPortraits(Stream<TopAuthorResponse> authors) {
         final Set<String> seen = new HashSet<>();
-        return authors.stream()
+        return authors
                 .filter(author -> hasText(author.getName()) && hasImageUrl(author.getImageUrl()))
                 .filter(author -> seen.add(author.getName().strip().toLowerCase(Locale.ROOT)))
                 .limit(MAX_FEED_SIZE)
+                .toList();
+    }
+
+    private static List<CatalogVolumeResponse> completeBooks(Stream<CatalogVolumeResponse> books, int max) {
+        final Set<String> seen = new HashSet<>();
+        return books.filter(HomeCatalogService::hasBookMetadata)
+                .filter(book -> seen.add(book.getTitle().strip().toLowerCase(Locale.ROOT)
+                        + "|" + book.getAuthor().strip().toLowerCase(Locale.ROOT)))
+                .limit(max)
                 .toList();
     }
 
@@ -208,8 +249,13 @@ public class HomeCatalogService {
         };
     }
 
-    private static int feedLimit(int limit) {
-        return Math.min(Math.max(limit, 1), MAX_FEED_SIZE);
+    private static <T> List<T> available(List<T> items, int limit, int minimum) {
+        return items.size() < minimum
+                ? List.of() : items.subList(0, Math.min(items.size(), feedLimit(limit, minimum)));
+    }
+
+    private static int feedLimit(int limit, int minimum) {
+        return Math.min(Math.max(limit, minimum), MAX_FEED_SIZE);
     }
 
     private static String feedName(RefreshJob job) {
