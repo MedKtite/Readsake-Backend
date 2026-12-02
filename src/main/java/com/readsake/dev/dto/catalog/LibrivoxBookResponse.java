@@ -16,6 +16,7 @@ public class LibrivoxBookResponse {
     private Long librivoxId;
     private String title;
     private String author;
+    private String textSourceUrl;
     private Integer totalTimeSecs;
     private List<Section> sections = new ArrayList<>();
 
@@ -43,6 +44,9 @@ public class LibrivoxBookResponse {
 
     public String getAuthor() { return author; }
     public void setAuthor(String author) { this.author = author; }
+
+    public String getTextSourceUrl() { return textSourceUrl; }
+    public void setTextSourceUrl(String textSourceUrl) { this.textSourceUrl = textSourceUrl; }
 
     public Integer getTotalTimeSecs() { return totalTimeSecs; }
     public void setTotalTimeSecs(Integer totalTimeSecs) { this.totalTimeSecs = totalTimeSecs; }

@@ -627,6 +627,7 @@ public class CatalogService {
         out.setLibrivoxId(b.path("id").asLong());
         out.setTitle(textOrNull(b.path("title")));
         out.setAuthor(authors == null || authors.isBlank() ? null : authors);
+        out.setTextSourceUrl(textOrNull(b.path("url_text_source")));
         final int total = b.path("totaltimesecs").asInt(0);
         out.setTotalTimeSecs(total > 0 ? total : null);
         for (final JsonNode s : b.path("sections")) {
@@ -747,9 +748,7 @@ public class CatalogService {
         r.setAuthor(TextNormalizer.displayAuthor((String) row.get("authors")));
         r.setLanguage((String) row.get("language"));
         r.setDescription((String) row.get("description"));
-        final boolean storedCover = row.containsKey("reader_cover_key")
-                ? row.get("reader_cover_key") != null : gutenbergDao.findReaderCoverKey(id).isPresent();
-        r.setThumbnailUrl(storedCover ? "/covers/gutenberg/" + id : coverUrlFor(id));
+        r.setThumbnailUrl(coverUrlFor(id));
         final Object downloadCount = row.get("download_count");
         if (downloadCount instanceof Number number) {
             r.setDownloadCount(number.intValue());
@@ -757,13 +756,8 @@ public class CatalogService {
         return r;
     }
 
-    /**
-     * Gutenberg's generated cover, served from PGLAF's mirror (www.gutenberg.org
-     * returns 503s under load); the client falls back to a text cover on 404.
-     */
     private static String coverUrlFor(int gutenbergId) {
-        return "https://gutenberg.pglaf.org/cache/epub/" + gutenbergId
-                + "/pg" + gutenbergId + ".cover.medium.jpg";
+        return "/covers/gutenberg/" + gutenbergId;
     }
 
     /**
@@ -776,9 +770,18 @@ public class CatalogService {
         try {
             for (final Map<String, Object> row
                     : gutenbergDao.findByTitleNorm(TextNormalizer.normalize(g.getTitle()))) {
-                if (TextNormalizer.authorsOverlap(g.getAuthor(), (String) row.get("authors"))) {
+                final String authors = (String) row.get("authors");
+                if (TextNormalizer.authorsOverlap(g.getAuthor(), authors)) {
                     g.setContentAvailability(CatalogVolumeResponse.AVAILABILITY_FULL);
-                    g.setGutenbergId(((Number) row.get("gutenberg_id")).intValue());
+                    final int id = ((Number) row.get("gutenberg_id")).intValue();
+                    g.setGutenbergId(id);
+                    if (g.getThumbnailUrl() == null || g.getThumbnailUrl().isBlank()) {
+                        final String googleAuthor = TextNormalizer.tokenKey(g.getAuthor());
+                        final String gutenbergAuthor = TextNormalizer.tokenKey(TextNormalizer.displayAuthor(authors));
+                        if (!googleAuthor.isEmpty() && googleAuthor.equals(gutenbergAuthor)) {
+                            g.setThumbnailUrl(coverUrlFor(id));
+                        }
+                    }
                     return;
                 }
             }
@@ -903,7 +906,12 @@ public class CatalogService {
         r.setPublishedYear(parseYear(textOrNull(vi.path("publishedDate"))));
         r.setIsbn13(extractIsbn13(vi.path("industryIdentifiers")));
         r.setPageCount(vi.has("pageCount") ? vi.get("pageCount").asInt() : null);
-        r.setThumbnailUrl(httpsThumbnail(vi.path("imageLinks")));
+        String thumbnailUrl = httpsThumbnail(vi.path("imageLinks"));
+        if (thumbnailUrl == null && r.getIsbn13() != null) {
+            thumbnailUrl = "https://covers.openlibrary.org/b/isbn/"
+                    + r.getIsbn13() + "-M.jpg?default=false";
+        }
+        r.setThumbnailUrl(thumbnailUrl);
         r.setDescription(textOrNull(vi.path("description")));
         r.setAverageRating(vi.has("averageRating") ? vi.get("averageRating").asDouble() : null);
         r.setRatingsCount(vi.has("ratingsCount") ? vi.get("ratingsCount").asInt() : null);
@@ -940,8 +948,10 @@ public class CatalogService {
     }
 
     private static String httpsThumbnail(JsonNode imageLinks) {
-        String url = textOrNull(imageLinks.path("thumbnail"));
-        if (url == null) url = textOrNull(imageLinks.path("smallThumbnail"));
-        return url == null ? null : url.replaceFirst("^http://", "https://");
+        for (String size : List.of("thumbnail", "smallThumbnail", "small", "medium", "large", "extraLarge")) {
+            final String url = textOrNull(imageLinks.path(size));
+            if (url != null && !url.isBlank()) return url.trim().replaceFirst("^http://", "https://");
+        }
+        return null;
     }
 }

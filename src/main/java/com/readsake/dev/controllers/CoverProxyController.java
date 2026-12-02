@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -38,17 +39,27 @@ public class CoverProxyController {
     private com.readsake.dev.services.FileStorageService storage;
 
     @GetMapping("/covers/gutenberg/{id}")
-    public ResponseEntity<byte[]> storedCover(@org.springframework.web.bind.annotation.PathVariable int id) {
-        var key = catalog.findReaderCoverKey(id);
-        if (storage == null || key.isEmpty()) return ResponseEntity.notFound().build();
-        try {
-            byte[] bytes = storage.readObject(key.get());
-            if (bytes == null || bytes.length == 0) return ResponseEntity.notFound().build();
-            return ok(new CachedCover(bytes, "image/jpeg"));
-        } catch (Exception e) {
-            log.warn("Stored Gutenberg cover unavailable id={}", id);
-            return ResponseEntity.status(503).build();
+    public ResponseEntity<byte[]> gutenbergCover(@org.springframework.web.bind.annotation.PathVariable int id) {
+        if (id <= 0) return ResponseEntity.notFound().build();
+        if (storage != null) {
+            try {
+                var key = catalog.findReaderCoverKey(id);
+                if (key.isPresent()) {
+                    byte[] bytes = storage.readObject(key.get());
+                    if (bytes != null && bytes.length > 0) {
+                        String contentType = MediaTypeFactory.getMediaType(key.get())
+                                .orElse(MediaType.IMAGE_JPEG).toString();
+                        return ok(new CachedCover(bytes, contentType));
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Stored Gutenberg cover unavailable id={}", id);
+            }
         }
+
+        final String path = "/cache/epub/" + id + "/pg" + id + ".cover.medium.jpg";
+        final ResponseEntity<byte[]> mirror = cover("https://gutenberg.pglaf.org" + path);
+        return mirror.getStatusCode().is2xxSuccessful() ? mirror : cover("https://www.gutenberg.org" + path);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -122,6 +133,10 @@ public class CoverProxyController {
             final String contentType = resp.headers()
                     .firstValue("content-type")
                     .orElse(MediaType.IMAGE_JPEG_VALUE);
+            if (!MediaType.parseMediaType(contentType).getType().equalsIgnoreCase("image")
+                    || resp.body().length == 0) {
+                return ResponseEntity.status(502).build();
+            }
 
             if (cache.size() >= CACHE_MAX_ENTRIES) cache.clear(); // crude but fine
             final CachedCover fresh = new CachedCover(resp.body(), contentType);

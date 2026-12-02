@@ -44,6 +44,24 @@ public class IngestionJobDaoImpl implements IngestionJobDao {
     }
 
     @Override
+    public boolean enqueueAudioMetadata(UUID bookId, UUID userId) {
+        final String sql = """
+                WITH claimed AS (
+                    UPDATE books
+                    SET processing_status = 'pending', processing_error = NULL,
+                        processing_version = 'audio-metadata-v1', updated_at = NOW()
+                    WHERE id = :bookId AND user_id = :userId AND format IN ('mp3', 'm4b')
+                      AND file_key IS NOT NULL AND processing_version IS DISTINCT FROM 'audio-metadata-v1'
+                    RETURNING id, file_key, format
+                )
+                INSERT INTO ingestion_jobs (book_id, job_type, source_key, payload)
+                SELECT id, 'UPLOAD_AUDIO_METADATA', file_key, jsonb_build_object('format', format)
+                FROM claimed
+                """;
+        return jdbc.update(sql, Map.of("bookId", bookId, "userId", userId)) > 0;
+    }
+
+    @Override
     public boolean insertIfAbsent(UUID bookId, String jobType, String sourceKey, Map<String, Object> payload) {
         String sql = """
                 INSERT INTO ingestion_jobs (book_id, job_type, source_key, payload, max_attempts)

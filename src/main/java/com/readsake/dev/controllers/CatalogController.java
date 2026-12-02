@@ -8,10 +8,13 @@ import com.readsake.dev.dto.catalog.TopAuthorResponse;
 import com.readsake.dev.repo.dao.BookRequestDao;
 import com.readsake.dev.repo.dao.SearchQueryDao;
 import com.readsake.dev.security.CustomUserDetails;
+import com.readsake.dev.services.CatalogCoverService;
 import com.readsake.dev.services.CatalogService;
 import com.readsake.dev.services.HomeCatalogService;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -35,6 +38,9 @@ public class CatalogController {
 
     @Autowired
     private CatalogService catalogService;
+
+    @Autowired
+    private CatalogCoverService catalogCovers;
 
     @Autowired
     private HomeCatalogService homeCatalogService;
@@ -79,6 +85,14 @@ public class CatalogController {
             @RequestParam(required = false) Integer gutenbergId) {
         final CatalogVolumeResponse v = catalogService.lookup(title, author, gutenbergId);
         return v == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(v);
+    }
+
+    @GetMapping("/cover")
+    public CompletableFuture<ResponseEntity<Map<String, String>>> cover(
+            @RequestParam String title, @RequestParam String author) {
+        return catalogCovers.find(title, author).thenApply(url -> url == null
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.ok(Map.of("thumbnailUrl", url)));
     }
 
     /** Free LibriVox audiobook for a title/author — 204 when none exists. */

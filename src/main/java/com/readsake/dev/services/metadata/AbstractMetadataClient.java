@@ -21,11 +21,14 @@ abstract class AbstractMetadataClient implements MetadataClient {
             .build();
     protected AbstractMetadataClient(ObjectMapper mapper) { this.mapper = mapper; }
     protected JsonNode getJson(String url) throws Exception {
+        return getJson(url, "Readsake/1.0 (book metadata resolver)");
+    }
+    protected JsonNode getJson(String url, String userAgent) throws Exception {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(Duration.ofSeconds(3))
                 .header("Accept", "application/json")
-                .header("User-Agent", "Readsake/1.0 (book metadata resolver)")
+                .header("User-Agent", userAgent)
                 .GET()
                 .build();
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());

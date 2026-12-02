@@ -28,6 +28,7 @@ public class BookServiceImpl implements BookService {
 
     /** Free-tier book cap. */
     private static final int FREE_TIER_BOOK_LIMIT = 3;
+    private static final String AUDIO_METADATA_VERSION = "audio-metadata-v1";
 
     @Autowired
     private BookDao bookDao;
@@ -56,8 +57,10 @@ public class BookServiceImpl implements BookService {
 
     @Override
     public Book getOne(UUID id, UUID userId) {
-        return withReaderAvailability(bookDao.findByIdAndUser(id, userId)
-                .orElseThrow(() -> new NotFoundException("Book not found")));
+        final Book book = bookDao.findByIdAndUser(id, userId)
+                .orElseThrow(() -> new NotFoundException("Book not found"));
+        prepareAudioMetadata(book);
+        return withReaderAvailability(book);
     }
 
     @Override
@@ -136,6 +139,9 @@ public class BookServiceImpl implements BookService {
         if (needsGutenbergProcessing) {
             enqueueGutenbergReader(created);
         }
+        if (prepareAudioMetadata(created)) {
+            return created;
+        }
         // Run metadata enrichment asynchronously so external API timeouts don't block the client
         java.util.concurrent.CompletableFuture.runAsync(() -> {
             try {
@@ -145,6 +151,21 @@ public class BookServiceImpl implements BookService {
             }
         });
         return created;
+    }
+
+    private boolean prepareAudioMetadata(Book book) {
+        if (!isAudioUpload(book)) return false;
+        if (!AUDIO_METADATA_VERSION.equals(book.getProcessingVersion())
+                && ingestionJobDao.enqueueAudioMetadata(book.getId(), book.getUserId())) {
+            book.setProcessingStatus("pending");
+            book.setProcessingError(null);
+            book.setProcessingVersion(AUDIO_METADATA_VERSION);
+        }
+        return true;
+    }
+
+    private static boolean isAudioUpload(Book book) {
+        return "mp3".equals(book.getFormat()) || "m4b".equals(book.getFormat());
     }
 
     @Override
@@ -253,7 +274,7 @@ public class BookServiceImpl implements BookService {
     }
 
     private Book withReaderAvailability(Book book) {
-        if (book.getGutenbergId() == null) return book;
+        if (book.getGutenbergId() == null || isAudioUpload(book)) return book;
         var stored = gutenbergCatalogDao.findReaderFileKey(book.getGutenbergId());
         if (stored.isPresent()) {
             book.setReadingFileKey(stored.get());
