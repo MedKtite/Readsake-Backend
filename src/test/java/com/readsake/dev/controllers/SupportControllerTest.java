@@ -2,6 +2,7 @@ package com.readsake.dev.controllers;
 
 import com.readsake.dev.dto.support.PublicContactRequest;
 import com.readsake.dev.repo.dao.SupportDao;
+import com.readsake.dev.services.AccountEmailService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -23,6 +24,9 @@ class SupportControllerTest {
     @Mock
     private SupportDao supportDao;
 
+    @Mock
+    private AccountEmailService accountEmailService;
+
     @InjectMocks
     private SupportController controller;
 
@@ -42,6 +46,9 @@ class SupportControllerTest {
         assertEquals("WEB-12345678", response.getBody().get("ticket_id"));
         verify(supportDao).insertWebsiteContact(
                 request.email(), request.category(), request.message()
+        );
+        verify(accountEmailService).sendContactReceived(
+                request.email(), "WEB-12345678", request.category()
         );
     }
 
