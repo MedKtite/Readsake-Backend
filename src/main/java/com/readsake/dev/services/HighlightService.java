@@ -4,6 +4,9 @@ import com.readsake.dev.dto.highlight.HighlightCreateRequest;
 import com.readsake.dev.dto.highlight.HighlightUpdateRequest;
 import com.readsake.dev.entities.Highlight;
 
+import com.readsake.dev.services.FileStorageService.PresignedDownload;
+import com.readsake.dev.dto.uploads.PresignUploadResponse;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -25,4 +28,13 @@ public interface HighlightService {
     Highlight update(UUID id, HighlightUpdateRequest req, UUID userId);
 
     void delete(UUID id, UUID userId);
+
+    /** One-shot PUT URL (and storage key) for this highlight's voice-memo recording. */
+    PresignUploadResponse presignVoiceMemo(UUID id, long contentLength, UUID userId);
+
+    /** Confirms the uploaded recording landed in storage and links it. */
+    Highlight attachVoiceMemo(UUID id, UUID userId);
+
+    /** Short-lived GET URL for the stored recording. */
+    PresignedDownload voiceMemoDownload(UUID id, UUID userId);
 }

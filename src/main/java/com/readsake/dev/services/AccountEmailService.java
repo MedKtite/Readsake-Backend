@@ -24,7 +24,7 @@ import java.util.Map;
 import java.util.Properties;
 
 /**
- * Account & security emails (Figma "Readsake · Emails", 01–05). Brevo fills the template with the params and
+ * Account & security emails (Figma "Readsake · Emails", 01–05) and the contact-form confirmation. Brevo fills the template with the params and
  * sends it from the template's sender (no-reply@readsake.io). The HTML lives in email-template/brevo and the
  * Brevo ID of each template in email/brevo-templates.properties, both maintained by
  * email-template/upload_to_brevo.py.
@@ -34,7 +34,7 @@ import java.util.Properties;
 @Service
 public class AccountEmailService {
 
-    public enum Template { VERIFY_EMAIL, WELCOME, PASSWORD_RESET, PASSWORD_CHANGED, ACCOUNT_DELETED }
+    public enum Template { VERIFY_EMAIL, WELCOME, PASSWORD_RESET, PASSWORD_CHANGED, ACCOUNT_DELETED, CONTACT_RECEIVED }
 
     private static final Logger log = LoggerFactory.getLogger(AccountEmailService.class);
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH);
@@ -109,6 +109,17 @@ public class AccountEmailService {
     @Async
     public void sendAccountDeleted(String email) {
         send(Template.ACCOUNT_DELETED, email, null, Map.of());
+    }
+
+    /**
+     * After the readsake.io/contact form. Only the reference and topic are sent back, never the message: the form
+     * takes any address, so echoing its text would let anyone send their own words from our domain.
+     */
+    @Async
+    public void sendContactReceived(String email, String ticketId, String topic) {
+        send(Template.CONTACT_RECEIVED, email, null, Map.of(
+                "ticket", ticketId,
+                "topic", topic));
     }
 
     private void send(Template template, String to, String toName, Map<String, String> extra) {

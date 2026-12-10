@@ -3,6 +3,9 @@ package com.readsake.dev.controllers;
 import com.readsake.dev.dto.highlight.HighlightCreateRequest;
 import com.readsake.dev.dto.highlight.HighlightResponse;
 import com.readsake.dev.dto.highlight.HighlightUpdateRequest;
+import com.readsake.dev.dto.highlight.VoiceMemoPresignRequest;
+import com.readsake.dev.dto.uploads.DownloadUrlResponse;
+import com.readsake.dev.dto.uploads.PresignUploadResponse;
 import com.readsake.dev.dto.tag.TagResponse;
 import com.readsake.dev.security.CustomUserDetails;
 import com.readsake.dev.services.HighlightService;
@@ -85,6 +88,32 @@ public class HighlightController {
                                        @PathVariable UUID id) {
         highlightService.delete(id, me.getUserId());
         return ResponseEntity.noContent().build();
+    }
+
+    // ── Voice memo (direct-to-S3, same flow as book uploads) ─────────
+    //   1) POST /{id}/voice-memo/presign → {fileKey, uploadUrl, ...}
+    //   2) Client PUTs the recording to uploadUrl
+    //   3) PUT  /{id}/voice-memo         → links it (server HEADs the object)
+    //   4) GET  /{id}/voice-memo         → short-lived download URL
+
+    @PostMapping("/{id}/voice-memo/presign")
+    public PresignUploadResponse presignVoiceMemo(@AuthenticationPrincipal CustomUserDetails me,
+                                                  @PathVariable UUID id,
+                                                  @Valid @RequestBody VoiceMemoPresignRequest req) {
+        return highlightService.presignVoiceMemo(id, req.getContentLength(), me.getUserId());
+    }
+
+    @PutMapping("/{id}/voice-memo")
+    public HighlightResponse attachVoiceMemo(@AuthenticationPrincipal CustomUserDetails me,
+                                             @PathVariable UUID id) {
+        return HighlightResponse.from(highlightService.attachVoiceMemo(id, me.getUserId()));
+    }
+
+    @GetMapping("/{id}/voice-memo")
+    public DownloadUrlResponse voiceMemoDownload(@AuthenticationPrincipal CustomUserDetails me,
+                                                 @PathVariable UUID id) {
+        var d = highlightService.voiceMemoDownload(id, me.getUserId());
+        return new DownloadUrlResponse(d.url(), d.expiresAt(), "m4a");
     }
 
     // ── Tag attach / detach (M2M) ────────────────────────────────────

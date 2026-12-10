@@ -12,7 +12,8 @@ src/main/resources/email/brevo-templates.properties, where AccountEmailService r
     python3 email-template/upload_to_brevo.py --only WELCOME     # one event only
 
 The sender (no-reply@readsake.io by default) must be a verified sender in Brevo, or on an authenticated domain.
-The header logo is LOGO_URL below (Brevo → Files); --logo-url "" sets the name in serif text instead.
+The header is the mark (images/readsake-mark.png, upload it to Brevo → Files and set LOGO_URL below) next to
+the name in serif text; with no logo URL the name is shown alone.
 Only the Python standard library is used.
 """
 import argparse
@@ -28,8 +29,8 @@ import urllib.request
 from pathlib import Path
 
 API = "https://api.brevo.com/v3"
-# Header logo (mark + "Readsake", 129×30), hosted in Brevo → Files
-LOGO_URL = "https://img.mailinblue.com/12550494/images/content_library/original/6af870a54ba171fc96573cb9.png"
+# Header mark: the landing-page quill (images/readsake-mark.png, shown at 26×26), hosted in Brevo → Files
+LOGO_URL = "https://img.mailinblue.com/12550494/images/content_library/original/6b1abeffb229cd64cb2f30c9.png"
 HERE = Path(__file__).resolve().parent
 # Read by AccountEmailService to pick the template of each email
 IDS_FILE = HERE.parent / "src/main/resources/email/brevo-templates.properties"
@@ -86,9 +87,9 @@ def existing_templates(api_key):
 
 
 def render(html, logo_url):
-    """Header: the logo image (mark + name) when there is a URL, else the name set in serif text."""
+    """Header: the mark image beside the serif name when there is a URL, else the name alone."""
     if logo_url:
-        return re.sub(r"<!--wordmark-->.*?<!--/wordmark-->", "", html.replace("%%LOGO_URL%%", logo_url), flags=re.S)
+        return html.replace("%%LOGO_URL%%", logo_url)
     return re.sub(r"<!--logo-->.*?<!--/logo-->", "", html, flags=re.S)
 
 
@@ -97,7 +98,7 @@ def main():
     parser.add_argument("--sender-email", default="no-reply@readsake.io")
     parser.add_argument("--sender-name", default="Readsake")
     parser.add_argument("--logo-url", default=env_value("READSAKE_EMAIL_LOGO_URL") or LOGO_URL,
-                        help="public URL of the header logo, 129×30 (default: the one in Brevo's file manager)")
+                        help="public URL of the header mark, images/readsake-mark.png (shown at 26×26)")
     parser.add_argument("--only", help="upload one event only (e.g. WELCOME)")
     parser.add_argument("--dry-run", action="store_true", help="list the changes without calling Brevo")
     args = parser.parse_args()

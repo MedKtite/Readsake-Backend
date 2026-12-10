@@ -43,6 +43,9 @@ public class Highlight {
     /** User bookmarked this highlight into their Saved collection. */
     private Boolean isSaved;
 
+    /** S3 key of the attached voice-memo recording; null when there is none. */
+    private String voiceMemoKey;
+
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ssXXX")
     private OffsetDateTime createdAt;
 
@@ -81,6 +84,9 @@ public class Highlight {
 
     public Boolean getIsSaved() { return isSaved; }
     public void setIsSaved(Boolean isSaved) { this.isSaved = isSaved; }
+
+    public String getVoiceMemoKey() { return voiceMemoKey; }
+    public void setVoiceMemoKey(String voiceMemoKey) { this.voiceMemoKey = voiceMemoKey; }
 
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }

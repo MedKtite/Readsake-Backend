@@ -21,6 +21,8 @@ public class HighlightResponse {
     private BigDecimal audioEndSec;
     private String colorTag;
     private Boolean isSaved;
+    /** True once the recording is stored server-side; the key itself stays private. */
+    private Boolean hasVoiceMemo;
 
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ssXXX")
     private OffsetDateTime createdAt;
@@ -37,6 +39,7 @@ public class HighlightResponse {
         r.audioEndSec     = h.getAudioEndSec();
         r.colorTag        = h.getColorTag();
         r.isSaved         = h.getIsSaved();
+        r.hasVoiceMemo    = h.getVoiceMemoKey() != null;
         r.createdAt       = h.getCreatedAt();
         return r;
     }
@@ -61,6 +64,8 @@ public class HighlightResponse {
     public void setColorTag(String colorTag) { this.colorTag = colorTag; }
     public Boolean getIsSaved() { return isSaved; }
     public void setIsSaved(Boolean isSaved) { this.isSaved = isSaved; }
+    public Boolean getHasVoiceMemo() { return hasVoiceMemo; }
+    public void setHasVoiceMemo(Boolean hasVoiceMemo) { this.hasVoiceMemo = hasVoiceMemo; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
 }

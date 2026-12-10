@@ -25,7 +25,7 @@ public class HighlightDaoImpl implements HighlightDao {
             id, user_id, book_id,
             text_chapter_ref, text_start_offset, text_end_offset, passage_text,
             audio_start_sec, audio_end_sec,
-            color_tag, is_saved, created_at, updated_at
+            color_tag, is_saved, voice_memo_key, created_at, updated_at
             """;
 
     @Override
@@ -77,7 +77,7 @@ public class HighlightDaoImpl implements HighlightDao {
                 "SELECT h.id, h.user_id, h.book_id, " +
                         "h.text_chapter_ref, h.text_start_offset, h.text_end_offset, h.passage_text, " +
                         "h.audio_start_sec, h.audio_end_sec, " +
-                        "h.color_tag, h.is_saved, h.created_at, h.updated_at " +
+                        "h.color_tag, h.is_saved, h.voice_memo_key, h.created_at, h.updated_at " +
                         "FROM highlights h " +
                         "JOIN highlight_tags ht ON ht.highlight_id = h.id " +
                         "WHERE ht.tag_id = :tid AND h.user_id = :uid " +
@@ -146,6 +146,24 @@ public class HighlightDaoImpl implements HighlightDao {
                             .addValue("id", id)
                             .addValue("uid", userId)
                             .addValue("saved", isSaved),
+                    MAPPER);
+            return Optional.ofNullable(h);
+        } catch (EmptyResultDataAccessException e) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public Optional<Highlight> patchVoiceMemoKey(UUID id, UUID userId, String voiceMemoKey) {
+        try {
+            Highlight h = jdbc.queryForObject(
+                    "UPDATE highlights SET voice_memo_key = :key, updated_at = NOW() " +
+                            "WHERE id = :id AND user_id = :uid " +
+                            "RETURNING " + COLUMNS,
+                    new MapSqlParameterSource()
+                            .addValue("id", id)
+                            .addValue("uid", userId)
+                            .addValue("key", voiceMemoKey),
                     MAPPER);
             return Optional.ofNullable(h);
         } catch (EmptyResultDataAccessException e) {

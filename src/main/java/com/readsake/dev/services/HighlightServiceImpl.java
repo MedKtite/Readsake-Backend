@@ -4,7 +4,12 @@ import com.readsake.dev.dto.highlight.HighlightCreateRequest;
 import com.readsake.dev.dto.highlight.HighlightUpdateRequest;
 import com.readsake.dev.entities.Book;
 import com.readsake.dev.entities.Highlight;
+import com.readsake.dev.dto.uploads.PresignUploadResponse;
+import com.readsake.dev.exceptions.BadRequestException;
 import com.readsake.dev.exceptions.NotFoundException;
+import com.readsake.dev.exceptions.ServiceUnavailableException;
+import com.readsake.dev.services.FileStorageService.PresignedDownload;
+import com.readsake.dev.services.FileStorageService.PresignedUpload;
 import com.readsake.dev.repo.dao.BookDao;
 import com.readsake.dev.repo.dao.HighlightDao;
 import com.readsake.dev.repo.dao.TagDao;
@@ -26,6 +31,12 @@ public class HighlightServiceImpl implements HighlightService {
 
     @Autowired
     private TagDao tagDao;
+
+    /** Autowired only if {@link com.readsake.dev.config.S3Config} created the beans. */
+    @Autowired(required = false)
+    private FileStorageService storage;
+
+    private static final String VOICE_MEMO_CONTENT_TYPE = "audio/mp4";
 
     @Override
     @Transactional
@@ -119,8 +130,56 @@ public class HighlightServiceImpl implements HighlightService {
     @Override
     @Transactional
     public void delete(UUID id, UUID userId) {
+        String memoKey = highlightDao.findByIdAndUser(id, userId)
+                .map(Highlight::getVoiceMemoKey)
+                .orElse(null);
         if (!highlightDao.delete(id, userId)) {
             throw new NotFoundException("Highlight not found");
         }
+        if (memoKey != null && storage != null) storage.deleteObject(memoKey);
+    }
+
+    // ── Voice memo ──────────────────────────────────────────────────
+
+    @Override
+    public PresignUploadResponse presignVoiceMemo(UUID id, long contentLength, UUID userId) {
+        Highlight h = getOne(id, userId);
+        String key = voiceMemoKey(userId, h.getId());
+        PresignedUpload upload = requireStorage().presignUpload(
+                key, VOICE_MEMO_CONTENT_TYPE, contentLength);
+        return new PresignUploadResponse(key, upload.url(), upload.method(), upload.expiresAt());
+    }
+
+    @Override
+    @Transactional
+    public Highlight attachVoiceMemo(UUID id, UUID userId) {
+        Highlight h = getOne(id, userId);
+        String key = voiceMemoKey(userId, h.getId());
+        if (requireStorage().headObject(key).isEmpty()) {
+            throw new BadRequestException("Voice memo upload not found. Upload it before attaching.");
+        }
+        return highlightDao.patchVoiceMemoKey(id, userId, key)
+                .orElseThrow(() -> new NotFoundException("Highlight not found"));
+    }
+
+    @Override
+    public PresignedDownload voiceMemoDownload(UUID id, UUID userId) {
+        Highlight h = getOne(id, userId);
+        if (h.getVoiceMemoKey() == null) {
+            throw new NotFoundException("This highlight has no voice memo");
+        }
+        return requireStorage().presignDownload(h.getVoiceMemoKey());
+    }
+
+    private FileStorageService requireStorage() {
+        if (storage == null) {
+            throw new ServiceUnavailableException("File storage is not configured");
+        }
+        return storage;
+    }
+
+    /** One recording per highlight under the user's prefix — re-uploads overwrite. */
+    private static String voiceMemoKey(UUID userId, UUID highlightId) {
+        return "users/" + userId + "/voice-memos/" + highlightId + ".m4a";
     }
 }

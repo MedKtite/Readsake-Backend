@@ -4,3 +4,4 @@ WELCOME,Readsake · WELCOME,Welcome to Readsake,email link name,02,brevo/en/WELC
 PASSWORD_RESET,Readsake · PASSWORD_RESET,Reset your Readsake password,email link,03,brevo/en/PASSWORD_RESET.html
 PASSWORD_CHANGED,Readsake · PASSWORD_CHANGED,Your Readsake password was changed,email when,04,brevo/en/PASSWORD_CHANGED.html
 ACCOUNT_DELETED,Readsake · ACCOUNT_DELETED,Your Readsake account has been deleted,email,05,brevo/en/ACCOUNT_DELETED.html
+CONTACT_RECEIVED,Readsake · CONTACT_RECEIVED,We received your message,email ticket topic,—,brevo/en/CONTACT_RECEIVED.html

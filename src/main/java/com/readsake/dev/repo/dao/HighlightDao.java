@@ -26,5 +26,7 @@ public interface HighlightDao {
 
     Optional<Highlight> patchSaved(UUID id, UUID userId, boolean isSaved);
 
+    Optional<Highlight> patchVoiceMemoKey(UUID id, UUID userId, String voiceMemoKey);
+
     boolean delete(UUID id, UUID userId);
 }

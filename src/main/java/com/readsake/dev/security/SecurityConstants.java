@@ -22,6 +22,7 @@ public final class SecurityConstants {
     /** Public paths that bypass JWT authentication. */
     public static final String[] AUTH_WHITELIST = {
             "/auth/**",
+            "/support/contact",
             "/webhooks/**",      // webhook controllers do their own signature checks
             "/covers/**",
             "/covers",           // public cover-image proxy (Image.network can't send cookies)
