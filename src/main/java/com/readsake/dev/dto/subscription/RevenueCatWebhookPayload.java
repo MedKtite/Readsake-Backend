@@ -3,6 +3,8 @@ package com.readsake.dev.dto.subscription;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.util.List;
+
 /**
  * Subset of the RevenueCat webhook payload. We only model fields we act on;
  * the rest is ignored thanks to @JsonIgnoreProperties.
@@ -57,6 +59,22 @@ public class RevenueCatWebhookPayload {
         @JsonProperty("expiration_at_ms")
         private Long expirationAtMs;
 
+        /** CANCELLATION only: UNSUBSCRIBE | BILLING_ERROR | DEVELOPER_INITIATED | PRICE_INCREASE |
+         *  CUSTOMER_SUPPORT (refund) | UNKNOWN. */
+        @JsonProperty("cancel_reason")
+        private String cancelReason;
+
+        /** RENEWAL only: true when the renewal is the end of a free trial. */
+        @JsonProperty("is_trial_conversion")
+        private Boolean trialConversion;
+
+        /** TRANSFER only: the app user ids the purchase moved from / to (no app_user_id on this event). */
+        @JsonProperty("transferred_from")
+        private List<String> transferredFrom;
+
+        @JsonProperty("transferred_to")
+        private List<String> transferredTo;
+
         public String getId() { return id; }
         public void setId(String id) { this.id = id; }
 
@@ -86,5 +104,17 @@ public class RevenueCatWebhookPayload {
 
         public Long getExpirationAtMs() { return expirationAtMs; }
         public void setExpirationAtMs(Long expirationAtMs) { this.expirationAtMs = expirationAtMs; }
+
+        public String getCancelReason() { return cancelReason; }
+        public void setCancelReason(String cancelReason) { this.cancelReason = cancelReason; }
+
+        public Boolean getTrialConversion() { return trialConversion; }
+        public void setTrialConversion(Boolean trialConversion) { this.trialConversion = trialConversion; }
+
+        public List<String> getTransferredFrom() { return transferredFrom; }
+        public void setTransferredFrom(List<String> transferredFrom) { this.transferredFrom = transferredFrom; }
+
+        public List<String> getTransferredTo() { return transferredTo; }
+        public void setTransferredTo(List<String> transferredTo) { this.transferredTo = transferredTo; }
     }
 }

@@ -5,3 +5,7 @@ PASSWORD_RESET,Readsake · PASSWORD_RESET,Reset your Readsake password,email lin
 PASSWORD_CHANGED,Readsake · PASSWORD_CHANGED,Your Readsake password was changed,email when,04,brevo/en/PASSWORD_CHANGED.html
 ACCOUNT_DELETED,Readsake · ACCOUNT_DELETED,Your Readsake account has been deleted,email,05,brevo/en/ACCOUNT_DELETED.html
 CONTACT_RECEIVED,Readsake · CONTACT_RECEIVED,We received your message,email ticket topic,—,brevo/en/CONTACT_RECEIVED.html
+SUBSCRIPTION_STARTED,Readsake · SUBSCRIPTION_STARTED,You’re on Readsake Pro,email name store renews link,—,brevo/en/SUBSCRIPTION_STARTED.html
+PAYMENT_FAILED,Readsake · PAYMENT_FAILED,Your Readsake payment didn’t go through,email store,—,brevo/en/PAYMENT_FAILED.html
+SUBSCRIPTION_CANCELLED,Readsake · SUBSCRIPTION_CANCELLED,Your Readsake Pro subscription is cancelled,email store until,—,brevo/en/SUBSCRIPTION_CANCELLED.html
+SUBSCRIPTION_EXPIRED,Readsake · SUBSCRIPTION_EXPIRED,Your Readsake Pro access has ended,email link,—,brevo/en/SUBSCRIPTION_EXPIRED.html

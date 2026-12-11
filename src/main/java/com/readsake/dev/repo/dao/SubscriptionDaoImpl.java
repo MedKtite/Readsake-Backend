@@ -8,6 +8,8 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -45,8 +47,20 @@ public class SubscriptionDaoImpl implements SubscriptionDao {
                         && (s.getStatus() == null
                             || "active".equals(s.getStatus())
                             || "in_grace_period".equals(s.getStatus())
-                            || "billing_retry".equals(s.getStatus())))
+                            || "billing_retry".equals(s.getStatus()))
+                        && !lapsed(s))
                 .orElse(false);
+    }
+
+    /**
+     * True when the paid period ended more than a day ago. Guards against a missed or failed EXPIRATION webhook
+     * leaving a lapsed subscriber on Pro; the day covers store renewal lag. Billing retry is the store's own
+     * grace window, so it's left to the store's events.
+     */
+    private static boolean lapsed(Subscription s) {
+        return s.getCurrentPeriodEnd() != null
+                && !"billing_retry".equals(s.getStatus())
+                && s.getCurrentPeriodEnd().plusDays(1).isBefore(OffsetDateTime.now(ZoneOffset.UTC));
     }
 
     @Override
