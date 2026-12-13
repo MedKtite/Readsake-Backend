@@ -36,7 +36,7 @@ public interface AuthService {
 
     void resetPassword(ResetPasswordRequest req);
 
-    void verifyEmail(String token);
+    void verifyEmail(UUID userId, String code);
 
     void resendVerificationEmail(UUID userId);
 }

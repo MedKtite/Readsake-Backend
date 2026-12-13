@@ -35,15 +35,33 @@ public class EmailVerificationTokenDaoImpl implements EmailVerificationTokenDao 
     }
 
     @Override
-    public Optional<UUID> consume(String tokenHash) {
-        List<UUID> ids = jdbc.query(
+    public boolean consumeForUser(UUID userId, String tokenHash) {
+        return jdbc.update(
                 """
                 DELETE FROM email_verification_tokens
-                WHERE token_hash = :tokenHash AND expires_at > NOW()
-                RETURNING user_id
+                WHERE user_id = :userId AND token_hash = :tokenHash AND expires_at > NOW()
                 """,
-                new MapSqlParameterSource("tokenHash", tokenHash),
-                (rs, rowNum) -> rs.getObject("user_id", UUID.class));
-        return ids.stream().findFirst();
+                new MapSqlParameterSource()
+                        .addValue("userId", userId)
+                        .addValue("tokenHash", tokenHash)) > 0;
+    }
+
+    @Override
+    public Optional<Integer> recordFailedAttempt(UUID userId) {
+        List<Integer> attempts = jdbc.query(
+                """
+                UPDATE email_verification_tokens SET attempts = attempts + 1
+                WHERE user_id = :userId
+                RETURNING attempts
+                """,
+                new MapSqlParameterSource("userId", userId),
+                (rs, rowNum) -> rs.getInt("attempts"));
+        return attempts.stream().findFirst();
+    }
+
+    @Override
+    public void deleteForUser(UUID userId) {
+        jdbc.update("DELETE FROM email_verification_tokens WHERE user_id = :userId",
+                new MapSqlParameterSource("userId", userId));
     }
 }

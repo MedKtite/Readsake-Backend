@@ -49,9 +49,6 @@ public class AccountEmailService {
     private final String apiKey;
     private final Properties templateIds = new Properties();
 
-    @Value("${app.email-verification-url:readsake://app/verify-email}")
-    private String verificationUrl;
-
     @Value("${app.password-reset-url:readsake://app/reset-password}")
     private String passwordResetUrl;
 
@@ -79,10 +76,10 @@ public class AccountEmailService {
     }
 
     @Async
-    public void sendVerification(String email, String displayName, String rawToken) {
+    public void sendVerification(String email, String displayName, String code) {
         send(Template.VERIFY_EMAIL, email, displayName, Map.of(
                 "name", firstName(displayName),
-                "link", withToken(verificationUrl, rawToken)));
+                "code", code));
     }
 
     /** After the email is confirmed, or on the first sign-in of a new Google / X account. */

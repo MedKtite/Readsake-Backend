@@ -37,6 +37,10 @@ public class AuthServiceImpl implements AuthService {
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
+    /** Email verification codes: valid for 15 minutes, 5 wrong guesses before a new one is needed. */
+    private static final int CODE_TTL_MINUTES = 15;
+    private static final int MAX_CODE_ATTEMPTS = 5;
+
     @Autowired
     private UserDao userDao;
 
@@ -85,15 +89,7 @@ public class AuthServiceImpl implements AuthService {
             User saved = userDao.insert(u);
             issueTokens(saved, response);
 
-            // Generate email verification token (expires in 24 hours) and dispatch email
-            byte[] bytes = new byte[32];
-            SECURE_RANDOM.nextBytes(bytes);
-            String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-            emailVerificationTokenDao.replaceForUser(
-                    saved.getId(),
-                    sha256(rawToken),
-                    OffsetDateTime.now().plusHours(24));
-            accountEmailService.sendVerification(saved.getEmail(), saved.getDisplayName(), rawToken);
+            sendVerificationCode(saved);
 
             return saved;
         } catch (DuplicateKeyException e) {
@@ -267,18 +263,27 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
-    public void verifyEmail(String token) {
-        if (token == null || token.isBlank()) {
-            throw new BadRequestException("Verification token is required.");
+    @Transactional(noRollbackFor = BadRequestException.class)
+    public void verifyEmail(UUID userId, String code) {
+        User user = userDao.findById(userId)
+                .orElseThrow(() -> new UnauthorizedException("Account not found."));
+        if (Boolean.TRUE.equals(user.getEmailVerified())) {
+            return; // A second tap after success, nothing left to do
         }
-        UUID userId = emailVerificationTokenDao.consume(sha256(token.trim()))
-                .orElseThrow(() -> new BadRequestException(
-                        "This verification link is invalid or has expired."));
-        userDao.updateEmailVerified(userId, true);
-        // Tokens are single use, so this runs once per account
-        userDao.findById(userId).ifPresent(u ->
-                accountEmailService.sendWelcome(u.getEmail(), u.getDisplayName()));
+        if (emailVerificationTokenDao.consumeForUser(userId, verificationCodeHash(userId, code.trim()))) {
+            userDao.updateEmailVerified(userId, true);
+            // Codes are single use, so this runs once per account
+            accountEmailService.sendWelcome(user.getEmail(), user.getDisplayName());
+            return;
+        }
+
+        // Wrong or expired. Counted (hence no rollback) so the code can't be brute-forced.
+        int attempts = emailVerificationTokenDao.recordFailedAttempt(userId).orElse(MAX_CODE_ATTEMPTS);
+        if (attempts >= MAX_CODE_ATTEMPTS) {
+            emailVerificationTokenDao.deleteForUser(userId);
+            throw new BadRequestException("Too many attempts. Send a new code and try again.");
+        }
+        throw new BadRequestException("That code isn’t right or has expired.");
     }
 
     @Override
@@ -289,15 +294,22 @@ public class AuthServiceImpl implements AuthService {
         if (Boolean.TRUE.equals(user.getEmailVerified())) {
             return; // Already verified, nothing to do
         }
+        sendVerificationCode(user);
+    }
 
-        byte[] bytes = new byte[32];
-        SECURE_RANDOM.nextBytes(bytes);
-        String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    /** Replaces any earlier code with a fresh 6-digit one and emails it. */
+    private void sendVerificationCode(User user) {
+        String code = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
         emailVerificationTokenDao.replaceForUser(
                 user.getId(),
-                sha256(rawToken),
-                OffsetDateTime.now().plusHours(24));
-        accountEmailService.sendVerification(user.getEmail(), user.getDisplayName(), rawToken);
+                verificationCodeHash(user.getId(), code),
+                OffsetDateTime.now().plusMinutes(CODE_TTL_MINUTES));
+        accountEmailService.sendVerification(user.getEmail(), user.getDisplayName(), code);
+    }
+
+    /** Salted with the user id: two accounts can draw the same 6 digits, the hash column is unique. */
+    private static String verificationCodeHash(UUID userId, String code) {
+        return sha256(userId + ":" + code);
     }
 
     // ─────────────────────────────────────────────────────────────────────
