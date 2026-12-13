@@ -37,6 +37,12 @@ public class ExportController {
                     .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"readsake-highlights.csv\"")
                     .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
                     .body(csvBytes);
+        } else if ("md".equalsIgnoreCase(format) || "markdown".equalsIgnoreCase(format)) {
+            byte[] mdBytes = exportService.exportMarkdown(me.getUserId(), bookId);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"readsake-notes.md\"")
+                    .contentType(MediaType.parseMediaType("text/markdown; charset=UTF-8"))
+                    .body(mdBytes);
         } else {
             byte[] pdfBytes = exportService.exportPdf(me.getUserId(), bookId);
             return ResponseEntity.ok()

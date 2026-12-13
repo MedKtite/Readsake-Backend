@@ -256,6 +256,85 @@ public class ExportServiceImpl implements ExportService {
     }
 
     @Override
+    public byte[] exportMarkdown(UUID userId, UUID bookId) {
+        List<Book> books = bookId != null
+                ? bookDao.findByIdAndUser(bookId, userId).map(List::of).orElse(List.of())
+                : bookDao.findByUser(userId, null);
+        DateTimeFormatter day = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+
+        StringBuilder md = new StringBuilder("# Readsake highlights & notes\n\n");
+        md.append("_Exported ").append(java.time.LocalDate.now().format(day)).append("_\n");
+
+        for (Book b : books) {
+            List<Highlight> highlights = highlightDao.findByBook(b.getId(), userId);
+            List<Note> notes = noteDao.findByBook(b.getId(), userId);
+            if (highlights.isEmpty() && notes.isEmpty()) continue;
+
+            Map<UUID, List<Note>> notesByHighlight = notes.stream()
+                    .filter(n -> n.getHighlightId() != null)
+                    .collect(Collectors.groupingBy(Note::getHighlightId));
+
+            md.append("\n## ").append(oneLine(b.getTitle(), "Untitled")).append("\n");
+            if (b.getAuthor() != null && !b.getAuthor().isBlank()) {
+                md.append("\n_").append(oneLine(b.getAuthor(), "")).append("_\n");
+            }
+
+            for (Highlight h : highlights) {
+                md.append("\n");
+                String passage = h.getPassageText();
+                if (passage != null && !passage.isBlank()) {
+                    for (String line : passage.strip().split("\\R")) {
+                        md.append("> ").append(line).append("\n");
+                    }
+                } else if (h.getAudioStartSec() != null) {
+                    md.append("> Audio moment at ").append(clock(h.getAudioStartSec().intValue())).append("\n");
+                }
+
+                StringBuilder meta = new StringBuilder();
+                if (h.getColorTag() != null && !h.getColorTag().isBlank()) {
+                    meta.append("#").append(h.getColorTag().strip().toLowerCase().replaceAll("\\s+", "-"));
+                }
+                if (h.getTextChapterRef() != null && !h.getTextChapterRef().isBlank()) {
+                    if (meta.length() > 0) meta.append(" · ");
+                    meta.append(oneLine(h.getTextChapterRef(), ""));
+                }
+                if (h.getCreatedAt() != null) {
+                    if (meta.length() > 0) meta.append(" · ");
+                    meta.append(h.getCreatedAt().format(day));
+                }
+                if (meta.length() > 0) md.append("\n").append(meta).append("\n");
+
+                for (Note n : notesByHighlight.getOrDefault(h.getId(), List.of())) {
+                    if (n.getBodyMd() != null && !n.getBodyMd().isBlank()) {
+                        md.append("\n").append(n.getBodyMd().strip()).append("\n");
+                    }
+                }
+            }
+
+            List<Note> bookNotes = notes.stream()
+                    .filter(n -> n.getHighlightId() == null && n.getBodyMd() != null && !n.getBodyMd().isBlank())
+                    .toList();
+            if (!bookNotes.isEmpty()) {
+                md.append("\n### Notes\n");
+                for (Note n : bookNotes) {
+                    md.append("\n").append(n.getBodyMd().strip()).append("\n");
+                }
+            }
+        }
+        return md.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String oneLine(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value.replaceAll("\\s+", " ").strip();
+    }
+
+    private static String clock(int seconds) {
+        return seconds >= 3600
+                ? String.format("%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+                : String.format("%d:%02d", seconds / 60, seconds % 60);
+    }
+
+    @Override
     public Map<String, Object> getExportSummary(UUID userId) {
         int bookCount = bookDao.countByUser(userId);
         List<Highlight> highlights = highlightDao.findRecentForUser(userId, 5000);
@@ -265,7 +344,7 @@ public class ExportServiceImpl implements ExportService {
                 "books_count", bookCount,
                 "highlights_count", highlights.size(),
                 "notes_count", notes.size(),
-                "available_formats", List.of("pdf", "csv")
+                "available_formats", List.of("pdf", "md", "csv")
         );
     }
 

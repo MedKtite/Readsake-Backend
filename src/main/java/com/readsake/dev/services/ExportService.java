@@ -9,5 +9,8 @@ public interface ExportService {
 
     byte[] exportPdf(UUID userId, UUID bookId);
 
+    /** One Markdown file, a section per book; ready for Obsidian, Notion or a plain-text journal. */
+    byte[] exportMarkdown(UUID userId, UUID bookId);
+
     Map<String, Object> getExportSummary(UUID userId);
 }
